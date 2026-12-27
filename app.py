@@ -72,9 +72,12 @@ def init_db():
     CREATE TABLE IF NOT EXISTS wailian_card (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         title TEXT NOT NULL DEFAULT '',
+        subtitle TEXT NOT NULL DEFAULT '',
         desc TEXT NOT NULL DEFAULT '',
+        note TEXT NOT NULL DEFAULT '',
         cover_img TEXT NOT NULL DEFAULT '',
         target_url TEXT NOT NULL DEFAULT '',
+        button_url TEXT NOT NULL DEFAULT '',
         max_visit INTEGER NOT NULL DEFAULT 0,
         expire_time INTEGER NOT NULL DEFAULT 0,
         status INTEGER NOT NULL DEFAULT 1,
@@ -97,6 +100,14 @@ def init_db():
         create_time INTEGER NOT NULL DEFAULT 0
     );
     """)
+    existing_columns = {row[1] for row in db.execute("PRAGMA table_info(wailian_card)").fetchall()}
+    for column, declaration in (
+        ('subtitle', "TEXT NOT NULL DEFAULT ''"),
+        ('note', "TEXT NOT NULL DEFAULT ''"),
+        ('button_url', "TEXT NOT NULL DEFAULT ''"),
+    ):
+        if column not in existing_columns:
+            db.execute(f"ALTER TABLE wailian_card ADD COLUMN {column} {declaration}")
     db.commit()
     db.close()
 
@@ -160,6 +171,26 @@ def need_login(f):
         return f(*a, **kw)
     return wrapper
 
+
+def fetch_public_card(cid):
+    """读取对外卡片，并统一处理状态、过期时间和访问上限。"""
+    db = get_db()
+    row = db.execute("SELECT * FROM wailian_card WHERE id=?", (cid,)).fetchone()
+    if not row or row['status'] != 1:
+        return None, ('卡片不存在或已关闭', 404)
+
+    now = int(time.time())
+    if row['expire_time'] > 0 and now > row['expire_time']:
+        return None, ('链接已过期', 410)
+    # 访问上限由 /?id= 入口统一计数和拦截，避免跳转到落地页后重复判断导致少一次访问。
+    return row, None
+
+
+def public_image_url(image_url):
+    if image_url and image_url.startswith('/'):
+        return request.host_url.rstrip('/') + image_url
+    return image_url
+
 # ---------------- 对外入口 ----------------
 @app.route('/')
 def index():
@@ -207,21 +238,27 @@ def wechat_landing():
 @app.route('/q/<int:cid>')
 def qrcode_landing(cid):
     """后台上传二维码后自动生成的简易展示页。"""
-    db = get_db()
-    row = db.execute("SELECT * FROM wailian_card WHERE id=?", (cid,)).fetchone()
-    if not row or row['status'] != 1:
-        return '卡片不存在或已关闭', 404
+    row, error = fetch_public_card(cid)
+    if error:
+        return error
 
-    now = int(time.time())
-    if row['expire_time'] > 0 and now > row['expire_time']:
-        return '链接已过期', 410
-    if row['max_visit'] > 0 and row['click_count'] >= row['max_visit']:
-        return '访问已达上限', 410
+    image_url = public_image_url(row['cover_img'] or url_for('static', filename='qrcode.jpg'))
+    button_url = (row['button_url'] or '').strip()
+    return render_template('qrcode.html', row=row, image_url=image_url, button_url=button_url)
 
-    image_url = row['cover_img'] or url_for('static', filename='qrcode.jpg')
-    if image_url.startswith('/'):
-        image_url = request.host_url.rstrip('/') + image_url
-    return render_template('qrcode.html', row=row, image_url=image_url)
+
+@app.route('/c/<int:cid>')
+def card_landing(cid):
+    """普通链接卡片的手机端 H5 落地页，用户点击按钮后再跳转。"""
+    row, error = fetch_public_card(cid)
+    if error:
+        return error
+
+    image_url = public_image_url(row['cover_img'])
+    button_url = (row['button_url'] or '').strip()
+    if not button_url and row['target_url'] and not row['target_url'].startswith('/'):
+        button_url = row['target_url']
+    return render_template('card.html', row=row, image_url=image_url, button_url=button_url)
 
 
 @app.route('/uploads/<path:filename>')
@@ -281,9 +318,9 @@ def admin_del(cid):
 @need_login
 def admin_edit(cid=0):
     db = get_db()
-    data = {'title': '', 'desc': '', 'cover_img': '', 'target_url': '',
-            'max_visit': 0, 'expire_time': '', 'status': 1, 'enable_blackip': 0,
-            'card_type': 'qrcode'}
+    data = {'title': '', 'subtitle': '', 'desc': '', 'note': '', 'cover_img': '',
+            'target_url': '', 'button_url': '', 'max_visit': 0, 'expire_time': '',
+            'status': 1, 'enable_blackip': 0, 'card_type': 'qrcode'}
     if cid > 0:
         row = db.execute("SELECT * FROM wailian_card WHERE id=?", (cid,)).fetchone()
         if row:
@@ -291,21 +328,35 @@ def admin_edit(cid=0):
             d['expire_time'] = time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(d['expire_time'])) if d['expire_time'] else ''
             target = d.get('target_url') or ''
             d['card_type'] = 'qrcode' if ('/q/' in target or '/wechat' in target) else 'link'
+            if d['card_type'] == 'link':
+                external_url = d.get('button_url') or ''
+                if not external_url and target.startswith(('http://', 'https://')):
+                    external_url = target
+                d['button_url'] = external_url
+                d['target_url'] = external_url
             data = d
 
     if request.method == 'POST':
         title = (request.form.get('title') or '').strip()
+        subtitle = (request.form.get('subtitle') or '').strip()
         desc = (request.form.get('desc') or '').strip()
+        note = (request.form.get('note') or '').strip()
         card_type = request.form.get('card_type', 'qrcode')
         if card_type not in ('qrcode', 'link'):
             card_type = 'qrcode'
+        button_url = (request.form.get('button_url') or '').strip()
+        if button_url and not button_url.startswith(('http://', 'https://', '/')):
+            button_url = 'https://' + button_url
         uploaded_url, upload_error = save_uploaded_image(request.files.get('image'))
 
         form_data = {
             'title': title,
+            'subtitle': subtitle,
             'desc': desc,
+            'note': note,
             'cover_img': (request.form.get('cover_img') or '').strip(),
-            'target_url': (request.form.get('target_url') or '').strip(),
+            'target_url': button_url,
+            'button_url': button_url,
             'max_visit': request.form.get('max_visit', 0, type=int),
             'expire_time': (request.form.get('expire_time') or '').strip(),
             'status': request.form.get('status', 1, type=int),
@@ -318,26 +369,21 @@ def admin_edit(cid=0):
             return render_template('edit.html', data=data, cid=cid, error=upload_error)
 
         cover = uploaded_url or form_data['cover_img']
-        target = form_data['target_url']
-        if target and not target.startswith(('http://', 'https://', '/')):
-            target = 'https://' + target
 
         if card_type == 'qrcode' and not cover:
             data.update(form_data)
             return render_template('edit.html', data=data, cid=cid,
                                    error='请先选择二维码图片，再点击保存。')
-        if card_type == 'link' and not target:
+        if card_type == 'link' and not button_url:
             data.update(form_data)
             return render_template('edit.html', data=data, cid=cid,
-                                   error='请填写跳转目标地址；如果要展示二维码，请选择“二维码页面”。')
+                                   error='请填写按钮跳转地址；如果要展示二维码，请选择“二维码页面”。')
 
         if card_type == 'qrcode':
             if not title:
                 title = '添加微信'
             if not desc:
                 desc = '扫码添加，获取更多服务'
-            if cid > 0:
-                target = url_for('qrcode_landing', cid=cid)
         elif not title:
             title = '跳转卡片'
 
@@ -354,18 +400,28 @@ def admin_edit(cid=0):
         now = int(time.time())
 
         if cid > 0:
-            db.execute("""UPDATE wailian_card SET title=?,desc=?,cover_img=?,target_url=?,
-                          max_visit=?,expire_time=?,status=?,enable_blackip=? WHERE id=?""",
-                       (title, desc, cover, target, max_visit, exp_ts, status, enable_b, cid))
+            if card_type == 'qrcode':
+                target = url_for('qrcode_landing', cid=cid)
+            else:
+                target = url_for('card_landing', cid=cid)
+            db.execute("""UPDATE wailian_card SET title=?,subtitle=?,desc=?,note=?,cover_img=?,
+                          target_url=?,button_url=?,max_visit=?,expire_time=?,status=?,
+                          enable_blackip=? WHERE id=?""",
+                       (title, subtitle, desc, note, cover, target, button_url, max_visit,
+                        exp_ts, status, enable_b, cid))
         else:
-            cur = db.execute("""INSERT INTO wailian_card(title,desc,cover_img,target_url,max_visit,
-                          expire_time,status,click_count,enable_blackip,create_time)
-                          VALUES(?,?,?,?,?,?,?,0,?,?)""",
-                       (title, desc, cover, target, max_visit, exp_ts, status, enable_b, now))
+            cur = db.execute("""INSERT INTO wailian_card(title,subtitle,desc,note,cover_img,
+                          target_url,button_url,max_visit,expire_time,status,
+                          enable_blackip,create_time)
+                          VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+                       (title, subtitle, desc, note, cover, '', button_url, max_visit,
+                        exp_ts, status, enable_b, now))
             cid = cur.lastrowid
             if card_type == 'qrcode':
                 target = url_for('qrcode_landing', cid=cid)
-                db.execute("UPDATE wailian_card SET target_url=? WHERE id=?", (target, cid))
+            else:
+                target = url_for('card_landing', cid=cid)
+            db.execute("UPDATE wailian_card SET target_url=? WHERE id=?", (target, cid))
         db.commit()
         return redirect(url_for('admin_index'))
     return render_template('edit.html', data=data, cid=cid, error=None)
