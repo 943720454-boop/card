@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{ row['title'] or '添加微信' }}</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: #f3f8f4;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 22px;
+      color: #1f2d24;
+    }
+    .panel {
+      width: 100%;
+      max-width: 390px;
+      background: #fff;
+      border-radius: 22px;
+      padding: 30px 24px 26px;
+      text-align: center;
+      box-shadow: 0 16px 45px rgba(31, 94, 55, 0.14);
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: #e9f8ef;
+      color: #07884b;
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 16px;
+    }
+    h1 {
+      font-size: 24px;
+      line-height: 1.35;
+      margin-bottom: 8px;
+      word-break: break-word;
+    }
+    .desc {
+      font-size: 15px;
+      line-height: 1.7;
+      color: #66756c;
+      margin-bottom: 24px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .qr-frame {
+      width: min(76vw, 280px);
+      height: min(76vw, 280px);
+      margin: 0 auto 18px;
+      padding: 14px;
+      border: 1px solid #e4efe7;
+      border-radius: 18px;
+      background: #fff;
+      box-shadow: 0 8px 24px rgba(31, 94, 55, 0.10);
+    }
+    .qr-frame img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+    .tip {
+      font-size: 14px;
+      color: #718078;
+      line-height: 1.8;
+    }
+    .tip strong { color: #07884b; }
+    .save-btn {
+      display: block;
+      width: 100%;
+      margin-top: 20px;
+      padding: 13px 16px;
+      border: 0;
+      border-radius: 12px;
+      background: #07c160;
+      color: #fff;
+      font-size: 16px;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    .save-btn:active { background: #06a853; }
+  </style>
+</head>
+<body>
+  <main class="panel">
+    <div class="badge">微信二维码</div>
+    <h1>{{ row['title'] or '添加微信' }}</h1>
+    {% if row['desc'] %}
+    <p class="desc">{{ row['desc'] }}</p>
+    {% else %}
+    <p class="desc">扫码添加，获取更多服务</p>
+    {% endif %}
+    <div class="qr-frame">
+      <img src="{{ image_url }}" alt="{{ row['title'] or '微信二维码' }}">
+    </div>
+    <p class="tip">长按二维码识别添加<br>或保存图片后，打开微信扫码</p>
+    <a class="save-btn" href="{{ image_url }}" download="qrcode.jpg">保存二维码图片</a>
+  </main>
+</body>
+</html>

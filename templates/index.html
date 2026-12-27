@@ -2,32 +2,45 @@
 {% block content %}
 <div class="box">
     <div class="box-header">
-        <h3>抖音 / 小红书外链卡片列表</h3>
-        <a class="btn btn-primary" href="{{ url_for('admin_edit') }}">+ 新增卡片</a>
+        <h3>我的卡片</h3>
+        <a class="btn btn-primary" href="{{ url_for('admin_edit') }}">+ 新增二维码卡片</a>
     </div>
     {% if list_ %}
     <table>
         <thead>
         <tr>
-            <th>ID</th><th>标题</th><th>访问链接</th><th>点击</th><th>上限</th><th>过期时间</th><th>状态</th><th>操作</th>
+            <th>ID</th><th>卡片</th><th>访问链接</th><th>点击</th><th>上限</th><th>过期时间</th><th>状态</th><th>操作</th>
         </tr>
         </thead>
         <tbody>
         {% for it in list_ %}
         <tr>
             <td>{{ it['id'] }}</td>
-            <td>{{ it['title'] }}</td>
+            <td>
+                <div class="title-cell">
+                    {% if it['cover_img'] %}
+                    <img class="thumb" src="{{ it['cover_img']|abs_url }}" alt="封面">
+                    {% else %}
+                    <div class="thumb thumb-empty">无图</div>
+                    {% endif %}
+                    <div>
+                        <div class="card-title">{{ it['title'] }}</div>
+                        <div class="card-desc">{{ it['desc'] }}</div>
+                    </div>
+                </div>
+            </td>
             <td>
                 <div class="linkbox">
                     <input readonly value="{{ site_url }}?id={{ it['id'] }}" id="link_{{ it['id'] }}">
                     <button class="btn" onclick="navigator.clipboard.writeText(document.getElementById('link_{{ it['id'] }}').value);this.textContent='已复制';setTimeout(()=>this.textContent='复制',1200)">复制</button>
+                    <a class="btn" href="{{ site_url }}?id={{ it['id'] }}" target="_blank" rel="noopener">打开</a>
                 </div>
             </td>
             <td>{{ it['click_count'] }}</td>
             <td>{{ it['max_visit'] if it['max_visit']>0 else '不限' }}</td>
             <td>{{ it['expire_time']|fmt_time if it['expire_time'] else '永不过期' }}</td>
             <td>{{ '✅ 启用' if it['status']==1 else '❌ 关闭' }}</td>
-            <td>
+            <td class="actions">
                 <a class="btn" href="{{ url_for('admin_edit', cid=it['id']) }}">编辑</a>
                 <a class="btn" href="{{ url_for('admin_log', card_id=it['id']) }}">日志</a>
                 <a class="btn btn-danger" href="{{ url_for('admin_del', cid=it['id']) }}" onclick="return confirm('确认删除该卡片及其日志？')">删除</a>
@@ -43,7 +56,17 @@
         {% endfor %}
     </div>
     {% else %}
-    <div class="empty">暂无卡片，点击右上角「新增卡片」开始创建</div>
+    <div class="empty">暂无卡片，点击右上角「新增二维码卡片」开始创建</div>
     {% endif %}
 </div>
+<style>
+.title-cell{display:flex;align-items:center;gap:10px;min-width:190px}
+.thumb{width:48px;height:48px;border-radius:8px;object-fit:cover;border:1px solid #e6e8eb;background:#f7f8fa;flex-shrink:0}
+.thumb-empty{display:flex;align-items:center;justify-content:center;font-size:12px;color:#999}
+.card-title{font-weight:600;color:#222;margin-bottom:3px}
+.card-desc{font-size:12px;color:#888;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.actions{white-space:nowrap}
+.actions .btn{margin-right:4px}
+@media (max-width:900px){table{font-size:12px}.linkbox input{width:180px}}
+</style>
 {% endblock %}
