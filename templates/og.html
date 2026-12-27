@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <title>{{ row['title'] }}</title>
 <meta property="og:title" content="{{ row['title'] }}" />
-<meta property="og:description" content="{{ row['desc'] }}" />
+<meta property="og:description" content="{{ row['subtitle'] or row['desc'] }}" />
 <meta property="og:image" content="{{ row['cover_img']|abs_url }}" />
 <meta property="og:type" content="website"/>
 <meta name="twitter:card" content="summary_large_image"/>

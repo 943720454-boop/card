@@ -3,7 +3,7 @@
 <div class="box">
     <div class="box-header">
         <h3>我的卡片</h3>
-        <a class="btn btn-primary" href="{{ url_for('admin_edit') }}">+ 新增二维码卡片</a>
+        <a class="btn btn-primary" href="{{ url_for('admin_edit') }}">+ 新增卡片</a>
     </div>
     {% if list_ %}
     <table>
@@ -25,7 +25,9 @@
                     {% endif %}
                     <div>
                         <div class="card-title">{{ it['title'] }}</div>
+                        {% if it['subtitle'] %}<div class="card-subtitle">{{ it['subtitle'] }}</div>{% endif %}
                         <div class="card-desc">{{ it['desc'] }}</div>
+                        {% if it['note'] %}<div class="card-note">备注：{{ it['note'] }}</div>{% endif %}
                     </div>
                 </div>
             </td>
@@ -56,7 +58,7 @@
         {% endfor %}
     </div>
     {% else %}
-    <div class="empty">暂无卡片，点击右上角「新增二维码卡片」开始创建</div>
+    <div class="empty">暂无卡片，点击右上角「新增卡片」开始创建</div>
     {% endif %}
 </div>
 <style>
@@ -64,7 +66,9 @@
 .thumb{width:48px;height:48px;border-radius:8px;object-fit:cover;border:1px solid #e6e8eb;background:#f7f8fa;flex-shrink:0}
 .thumb-empty{display:flex;align-items:center;justify-content:center;font-size:12px;color:#999}
 .card-title{font-weight:600;color:#222;margin-bottom:3px}
+.card-subtitle{font-size:12px;color:#2779bd;margin-bottom:3px;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .card-desc{font-size:12px;color:#888;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card-note{font-size:12px;color:#a16207;background:#fefce8;border:1px solid #fde68a;border-radius:4px;padding:1px 6px;margin-top:4px;display:inline-block;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .actions{white-space:nowrap}
 .actions .btn{margin-right:4px}
 @media (max-width:900px){table{font-size:12px}.linkbox input{width:180px}}

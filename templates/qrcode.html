@@ -43,6 +43,13 @@
       margin-bottom: 8px;
       word-break: break-word;
     }
+    .subtitle {
+      font-size: 14px;
+      color: #07884b;
+      font-weight: 600;
+      margin-bottom: 10px;
+      word-break: break-word;
+    }
     .desc {
       font-size: 15px;
       line-height: 1.7;
@@ -73,37 +80,45 @@
       line-height: 1.8;
     }
     .tip strong { color: #07884b; }
-    .save-btn {
+    .save-btn, .link-btn {
       display: block;
       width: 100%;
-      margin-top: 20px;
+      margin-top: 14px;
       padding: 13px 16px;
       border: 0;
       border-radius: 12px;
-      background: #07c160;
-      color: #fff;
       font-size: 16px;
       font-weight: 600;
       text-decoration: none;
       cursor: pointer;
+      text-align: center;
     }
+    .save-btn { background: #07c160; color: #fff; }
     .save-btn:active { background: #06a853; }
+    .link-btn { background: #eef6ff; color: #1f669f; }
+    .link-btn:active { background: #dcecff; }
   </style>
 </head>
 <body>
   <main class="panel">
-    <div class="badge">微信二维码</div>
+    <div class="badge">二维码卡片</div>
     <h1>{{ row['title'] or '添加微信' }}</h1>
+    {% if row['subtitle'] %}
+    <div class="subtitle">{{ row['subtitle'] }}</div>
+    {% endif %}
     {% if row['desc'] %}
     <p class="desc">{{ row['desc'] }}</p>
     {% else %}
     <p class="desc">扫码添加，获取更多服务</p>
     {% endif %}
     <div class="qr-frame">
-      <img src="{{ image_url }}" alt="{{ row['title'] or '微信二维码' }}">
+      <img src="{{ image_url }}" alt="{{ row['title'] or '二维码' }}">
     </div>
     <p class="tip">长按二维码识别添加<br>或保存图片后，打开微信扫码</p>
     <a class="save-btn" href="{{ image_url }}" download="qrcode.jpg">保存二维码图片</a>
+    {% if button_url %}
+    <a class="link-btn" href="{{ button_url }}" rel="noopener noreferrer">打开按钮链接</a>
+    {% endif %}
   </main>
 </body>
 </html>

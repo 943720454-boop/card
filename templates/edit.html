@@ -22,47 +22,58 @@
             <label class="type-option">
                 <input type="radio" name="card_type" value="link" {{ 'checked' if data['card_type'] == 'link' }}>
                 <span>
-                    <b>直接跳转网址</b>
-                    <small>用户点开后跳转到你填写的链接</small>
+                    <b>普通 H5 链接卡</b>
+                    <small>展示封面和说明，用户点按钮后跳转</small>
                 </span>
             </label>
         </div>
 
-        <section id="qrSection" class="easy-section">
-            <h3 class="step-title">第 1 步：选择二维码图片</h3>
+        <section class="easy-section">
+            <h3 class="step-title">第 1 步：选择图片</h3>
             <label class="upload-box" id="uploadBox" for="imageInput">
                 <input type="file" name="image" id="imageInput" accept="image/png,image/jpeg,image/webp,image/gif">
                 <div class="upload-placeholder" id="uploadPlaceholder">
                     <div class="upload-icon">＋</div>
-                    <div class="upload-main">点击这里，选择电脑里的二维码图片</div>
-                    <div class="upload-sub">支持 JPG / PNG / WEBP / GIF，建议正方形，最大 8MB</div>
+                    <div class="upload-main">点击这里，选择电脑里的图片</div>
+                    <div class="upload-sub">支持 JPG / PNG / WEBP / GIF，最大 8MB</div>
                 </div>
-                <img id="imagePreview" alt="二维码预览">
+                <img id="imagePreview" alt="图片预览">
             </label>
             <input type="hidden" name="cover_img" id="coverImg" value="{{ data['cover_img'] }}">
-            <p class="hint">不用再找图片网址，选本地图片即可；保存后系统会自动生成二维码展示页。</p>
+            <p class="hint" id="uploadHint">二维码模式：上传二维码图片；保存后生成扫码页。</p>
+        </section>
 
-            <h3 class="step-title">第 2 步：填写页面文字（选填）</h3>
+        <section class="easy-section">
+            <h3 class="step-title">第 2 步：填写卡片内容</h3>
             <div class="form-item">
                 <label for="title">卡片标题</label>
-                <input type="text" id="title" name="title" value="{{ data['title'] }}" placeholder="例如：添加微信客服">
+                <input type="text" id="title" name="title" value="{{ data['title'] }}" placeholder="例如：添加微信客服 / 点击咨询">
             </div>
             <div class="form-item">
-                <label for="desc">页面说明</label>
+                <label for="subtitle">副标题（选填）</label>
+                <input type="text" id="subtitle" name="subtitle" value="{{ data['subtitle'] }}" placeholder="例如：官方认证 · 点击查看">
+            </div>
+            <div class="form-item">
+                <label for="desc">页面说明（选填）</label>
                 <textarea id="desc" name="desc" rows="3" placeholder="例如：扫码添加，备注“卡片”">{{ data['desc'] }}</textarea>
+            </div>
+            <div class="form-item">
+                <label for="buttonUrl" id="buttonLabel">按钮跳转链接（选填）</label>
+                <input type="text" id="buttonUrl" name="button_url" value="{{ data['button_url'] }}" placeholder="https://example.com">
+                <p class="hint" id="buttonHint">填写后页面会显示按钮；不填则只展示二维码和保存图片。</p>
+            </div>
+            <div class="form-item">
+                <label for="note">后台备注（仅自己可见，选填）</label>
+                <input type="text" id="note" name="note" value="{{ data['note'] }}" placeholder="例如：客户 A / 渠道 1 / 客服微信">
             </div>
         </section>
 
-        <section id="linkSection" class="easy-section" style="display:none;">
-            <h3 class="step-title">填写跳转网址</h3>
+        <section id="linkExtra" class="easy-section" style="display:none;">
+            <h3 class="step-title">链接卡封面</h3>
             <div class="form-item">
-                <label for="target_url">跳转目标地址</label>
-                <input type="text" id="target_url" name="target_url" value="{{ data['target_url'] }}" placeholder="https://example.com">
-                <p class="hint">不会自动补 https:// 时，建议完整填写以 https:// 开头的网址。</p>
-            </div>
-            <div class="form-item">
-                <label for="coverUrlInput">封面图片网址（选填，主要用于平台预览）</label>
-                <input type="text" id="coverUrlInput" value="{{ data['cover_img'] }}" placeholder="https://example.com/cover.jpg">
+                <label for="coverUrlInput">或填写封面图片网址（选填）</label>
+                <input type="text" id="coverUrlInput" value="{{ data['cover_img'] if data['cover_img'].startswith('http') else '' }}" placeholder="https://example.com/cover.jpg">
+                <p class="hint">如果上面已经选择本地图片，会优先使用本地图片。</p>
             </div>
         </section>
 
@@ -133,14 +144,16 @@
 <script>
 (function () {
     const typeInputs = document.querySelectorAll('input[name="card_type"]');
-    const qrSection = document.getElementById('qrSection');
-    const linkSection = document.getElementById('linkSection');
+    const linkExtra = document.getElementById('linkExtra');
     const imageInput = document.getElementById('imageInput');
     const imagePreview = document.getElementById('imagePreview');
     const uploadPlaceholder = document.getElementById('uploadPlaceholder');
+    const uploadHint = document.getElementById('uploadHint');
     const coverImg = document.getElementById('coverImg');
     const coverUrlInput = document.getElementById('coverUrlInput');
-    const targetInput = document.getElementById('target_url');
+    const buttonUrl = document.getElementById('buttonUrl');
+    const buttonLabel = document.getElementById('buttonLabel');
+    const buttonHint = document.getElementById('buttonHint');
     const form = document.getElementById('cardForm');
 
     function currentType() {
@@ -150,13 +163,19 @@
 
     function toggleType() {
         const isQr = currentType() === 'qrcode';
-        qrSection.style.display = isQr ? '' : 'none';
-        linkSection.style.display = isQr ? 'none' : '';
-        if (!isQr && coverUrlInput.value) coverImg.value = coverUrlInput.value;
+        linkExtra.style.display = isQr ? 'none' : 'block';
+        uploadHint.textContent = isQr
+            ? '二维码模式：上传二维码图片；保存后生成扫码页。'
+            : '链接模式：可上传卡片封面图（选填），也可以在下方填写图片网址。';
+        buttonLabel.textContent = isQr ? '按钮跳转链接（选填）' : '按钮跳转地址（必填）';
+        buttonHint.textContent = isQr
+            ? '填写后二维码页会显示按钮；不填则只展示二维码和保存图片。'
+            : '用户打开 H5 卡片后，点击“立即前往”才会跳转到这个地址。';
+        buttonUrl.placeholder = isQr ? 'https://example.com（选填）' : 'https://example.com';
     }
 
     typeInputs.forEach(input => input.addEventListener('change', toggleType));
-    coverUrlInput.addEventListener('input', () => { coverImg.value = coverUrlInput.value; });
+    coverUrlInput.addEventListener('input', () => { coverImg.value = coverUrlInput.value.trim(); });
 
     function showPreview(src) {
         imagePreview.src = src;
@@ -166,7 +185,6 @@
 
     if (coverImg.value) {
         showPreview(coverImg.value);
-        coverUrlInput.value = coverImg.value;
     }
 
     imageInput.addEventListener('change', function () {
@@ -182,6 +200,7 @@
             imageInput.value = '';
             return;
         }
+        coverUrlInput.value = '';
         showPreview(URL.createObjectURL(file));
     });
 
@@ -193,10 +212,10 @@
                 e.preventDefault();
                 alert('请先点击上方区域，选择二维码图片。');
             }
-        } else if (!targetInput.value.trim()) {
+        } else if (!buttonUrl.value.trim()) {
             e.preventDefault();
-            alert('请填写跳转目标地址。');
-            targetInput.focus();
+            alert('请填写按钮跳转地址。');
+            buttonUrl.focus();
         }
     });
 
