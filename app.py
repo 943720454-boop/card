@@ -10,12 +10,20 @@ import os
 import sqlite3
 import time
 import hashlib
+import uuid
 from functools import wraps
-from flask import Flask, request, session, redirect, url_for, render_template, g
+from flask import Flask, request, session, redirect, url_for, render_template, g, send_from_directory
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-# 数据库路径：Render 部署时建议设置 DATABASE_PATH=/var/data/data.db 并挂载持久化磁盘
+# 挂载持久化卷时，可把 DATABASE_PATH 指到卷目录；上传图片默认和数据库放在同一目录。
 DB_PATH = os.environ.get('DATABASE_PATH', os.path.join(BASE_DIR, 'data.db'))
+UPLOAD_FOLDER = os.environ.get(
+    'UPLOAD_FOLDER',
+    os.path.join(os.path.dirname(DB_PATH), 'uploads')
+)
+ALLOWED_IMAGE_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.webp', '.gif'}
+MAX_UPLOAD_BYTES = 8 * 1024 * 1024
 # 密钥：生产环境务必通过环境变量设置
 SECRET_KEY = os.environ.get('SECRET_KEY', 'card_system_secret_ylb_change_me')
 ADMIN_USER = os.environ.get('ADMIN_USER', 'admin')
@@ -23,6 +31,10 @@ ADMIN_PASS = os.environ.get('ADMIN_PASS', '123456')  # 生产环境务必通过�
 
 app = Flask(__name__)
 app.secret_key = SECRET_KEY
+app.config['MAX_CONTENT_LENGTH'] = MAX_UPLOAD_BYTES
+# Railway / 反向代理后，让 request.host_url 正确识别 https。
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
+os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 
 @app.template_filter('fmt_time')
 def fmt_time(ts):
@@ -30,6 +42,15 @@ def fmt_time(ts):
         return time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(int(ts)))
     except Exception:
         return ''
+
+@app.template_filter('abs_url')
+def abs_url(url):
+    """把站内图片地址转成爬虫可抓取的完整 HTTPS 地址。"""
+    if not url:
+        return ''
+    if url.startswith(('http://', 'https://')):
+        return url
+    return request.host_url.rstrip('/') + '/' + url.lstrip('/')
 
 # ---------------- 数据库 ----------------
 def get_db():
@@ -83,6 +104,42 @@ def init_db():
 init_db()
 
 # ---------------- 工具 ----------------
+def is_valid_image_bytes(data, ext):
+    if ext in ('.jpg', '.jpeg'):
+        return data.startswith(b'\xff\xd8\xff')
+    if ext == '.png':
+        return data.startswith(b'\x89PNG\r\n\x1a\n')
+    if ext == '.gif':
+        return data.startswith(b'GIF87a') or data.startswith(b'GIF89a')
+    if ext == '.webp':
+        return data[:4] == b'RIFF' and data[8:12] == b'WEBP'
+    return False
+
+
+def save_uploaded_image(file_storage):
+    """保存后台直接选择的图片，返回可访问的站内地址。"""
+    if not file_storage or not file_storage.filename:
+        return '', None
+
+    ext = os.path.splitext(file_storage.filename)[1].lower()
+    if ext not in ALLOWED_IMAGE_EXTENSIONS:
+        return '', '只支持 JPG、PNG、WEBP、GIF 格式的图片。'
+
+    data = file_storage.read()
+    if not data:
+        return '', '图片文件为空，请重新选择。'
+    if len(data) > MAX_UPLOAD_BYTES:
+        return '', '图片不能超过 8MB，请压缩后再上传。'
+    if not is_valid_image_bytes(data, ext):
+        return '', '文件内容不像有效图片，请重新选择二维码图片。'
+
+    filename = uuid.uuid4().hex + ext
+    save_path = os.path.join(UPLOAD_FOLDER, filename)
+    with open(save_path, 'wb') as f:
+        f.write(data)
+    return url_for('uploaded_file', filename=filename), None
+
+
 def is_spider_ua(ua):
     ua = (ua or '').lower()
     keywords = [
@@ -146,6 +203,36 @@ def index():
 def wechat_landing():
     return render_template('wechat.html')
 
+
+@app.route('/q/<int:cid>')
+def qrcode_landing(cid):
+    """后台上传二维码后自动生成的简易展示页。"""
+    db = get_db()
+    row = db.execute("SELECT * FROM wailian_card WHERE id=?", (cid,)).fetchone()
+    if not row or row['status'] != 1:
+        return '卡片不存在或已关闭', 404
+
+    now = int(time.time())
+    if row['expire_time'] > 0 and now > row['expire_time']:
+        return '链接已过期', 410
+    if row['max_visit'] > 0 and row['click_count'] >= row['max_visit']:
+        return '访问已达上限', 410
+
+    image_url = row['cover_img'] or url_for('static', filename='qrcode.jpg')
+    if image_url.startswith('/'):
+        image_url = request.host_url.rstrip('/') + image_url
+    return render_template('qrcode.html', row=row, image_url=image_url)
+
+
+@app.route('/uploads/<path:filename>')
+def uploaded_file(filename):
+    return send_from_directory(UPLOAD_FOLDER, filename)
+
+
+@app.errorhandler(413)
+def request_entity_too_large(error):
+    return '图片太大了，请压缩到 8MB 以内后再上传。', 413
+
 # ---------------- 后台登录 ----------------
 @app.route('/admin/login', methods=['GET', 'POST'])
 def login():
@@ -195,23 +282,69 @@ def admin_del(cid):
 def admin_edit(cid=0):
     db = get_db()
     data = {'title': '', 'desc': '', 'cover_img': '', 'target_url': '',
-            'max_visit': 0, 'expire_time': '', 'status': 1, 'enable_blackip': 0}
+            'max_visit': 0, 'expire_time': '', 'status': 1, 'enable_blackip': 0,
+            'card_type': 'qrcode'}
     if cid > 0:
         row = db.execute("SELECT * FROM wailian_card WHERE id=?", (cid,)).fetchone()
         if row:
             d = dict(row)
             d['expire_time'] = time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(d['expire_time'])) if d['expire_time'] else ''
+            target = d.get('target_url') or ''
+            d['card_type'] = 'qrcode' if ('/q/' in target or '/wechat' in target) else 'link'
             data = d
 
     if request.method == 'POST':
         title = (request.form.get('title') or '').strip()
         desc = (request.form.get('desc') or '').strip()
-        cover = (request.form.get('cover_img') or '').strip()
-        target = (request.form.get('target_url') or '').strip()
-        max_visit = request.form.get('max_visit', 0, type=int)
-        exp_str = (request.form.get('expire_time') or '').strip()
-        status = request.form.get('status', 1, type=int)
-        enable_b = request.form.get('enable_blackip', 0, type=int)
+        card_type = request.form.get('card_type', 'qrcode')
+        if card_type not in ('qrcode', 'link'):
+            card_type = 'qrcode'
+        uploaded_url, upload_error = save_uploaded_image(request.files.get('image'))
+
+        form_data = {
+            'title': title,
+            'desc': desc,
+            'cover_img': (request.form.get('cover_img') or '').strip(),
+            'target_url': (request.form.get('target_url') or '').strip(),
+            'max_visit': request.form.get('max_visit', 0, type=int),
+            'expire_time': (request.form.get('expire_time') or '').strip(),
+            'status': request.form.get('status', 1, type=int),
+            'enable_blackip': request.form.get('enable_blackip', 0, type=int),
+            'card_type': card_type,
+        }
+
+        if upload_error:
+            data.update(form_data)
+            return render_template('edit.html', data=data, cid=cid, error=upload_error)
+
+        cover = uploaded_url or form_data['cover_img']
+        target = form_data['target_url']
+        if target and not target.startswith(('http://', 'https://', '/')):
+            target = 'https://' + target
+
+        if card_type == 'qrcode' and not cover:
+            data.update(form_data)
+            return render_template('edit.html', data=data, cid=cid,
+                                   error='请先选择二维码图片，再点击保存。')
+        if card_type == 'link' and not target:
+            data.update(form_data)
+            return render_template('edit.html', data=data, cid=cid,
+                                   error='请填写跳转目标地址；如果要展示二维码，请选择“二维码页面”。')
+
+        if card_type == 'qrcode':
+            if not title:
+                title = '添加微信'
+            if not desc:
+                desc = '扫码添加，获取更多服务'
+            if cid > 0:
+                target = url_for('qrcode_landing', cid=cid)
+        elif not title:
+            title = '跳转卡片'
+
+        max_visit = form_data['max_visit'] or 0
+        exp_str = form_data['expire_time']
+        status = form_data['status']
+        enable_b = form_data['enable_blackip']
         exp_ts = 0
         if exp_str:
             try:
@@ -219,18 +352,23 @@ def admin_edit(cid=0):
             except Exception:
                 exp_ts = 0
         now = int(time.time())
+
         if cid > 0:
             db.execute("""UPDATE wailian_card SET title=?,desc=?,cover_img=?,target_url=?,
                           max_visit=?,expire_time=?,status=?,enable_blackip=? WHERE id=?""",
                        (title, desc, cover, target, max_visit, exp_ts, status, enable_b, cid))
         else:
-            db.execute("""INSERT INTO wailian_card(title,desc,cover_img,target_url,max_visit,
+            cur = db.execute("""INSERT INTO wailian_card(title,desc,cover_img,target_url,max_visit,
                           expire_time,status,click_count,enable_blackip,create_time)
                           VALUES(?,?,?,?,?,?,?,0,?,?)""",
                        (title, desc, cover, target, max_visit, exp_ts, status, enable_b, now))
+            cid = cur.lastrowid
+            if card_type == 'qrcode':
+                target = url_for('qrcode_landing', cid=cid)
+                db.execute("UPDATE wailian_card SET target_url=? WHERE id=?", (target, cid))
         db.commit()
         return redirect(url_for('admin_index'))
-    return render_template('edit.html', data=data, cid=cid)
+    return render_template('edit.html', data=data, cid=cid, error=None)
 
 # ---------------- 后台：访问日志 ----------------
 @app.route('/admin/log')
