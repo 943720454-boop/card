@@ -29,18 +29,26 @@
         </div>
 
         <section class="easy-section">
-            <h3 class="step-title">第 1 步：选择图片</h3>
+            <h3 class="step-title" id="imageStepTitle">第 1 步：上传图片</h3>
             <label class="upload-box" id="uploadBox" for="imageInput">
                 <input type="file" name="image" id="imageInput" accept="image/png,image/jpeg,image/webp,image/gif">
                 <div class="upload-placeholder" id="uploadPlaceholder">
                     <div class="upload-icon">＋</div>
-                    <div class="upload-main">点击这里，选择电脑里的图片</div>
-                    <div class="upload-sub">支持 JPG / PNG / WEBP / GIF，最大 8MB</div>
+                    <div class="upload-main" id="uploadMain">点击这里，选择电脑里的图片</div>
+                    <div class="upload-sub" id="uploadSub">支持 JPG / PNG / WEBP / GIF，最大 8MB</div>
                 </div>
                 <img id="imagePreview" alt="图片预览">
             </label>
             <input type="hidden" name="cover_img" id="coverImg" value="{{ data['cover_img'] }}">
             <p class="hint" id="uploadHint">二维码模式：上传二维码图片；保存后生成扫码页。</p>
+            <details class="cover-url-details" id="coverUrlDetails">
+                <summary id="coverUrlSummary">没有本地图片？也可以填写图片网址</summary>
+                <div class="form-item">
+                    <label for="coverUrlInput" id="coverUrlLabel">封面图片网址（选填）</label>
+                    <input type="text" id="coverUrlInput" value="{{ data['cover_img'] if data['cover_img'].startswith('http') else '' }}" placeholder="https://example.com/cover.jpg">
+                    <p class="hint">如果上面已经选择本地图片，会优先使用本地图片。</p>
+                </div>
+            </details>
         </section>
 
         <section class="easy-section">
@@ -65,15 +73,6 @@
             <div class="form-item">
                 <label for="note">后台备注（仅自己可见，选填）</label>
                 <input type="text" id="note" name="note" value="{{ data['note'] }}" placeholder="例如：客户 A / 渠道 1 / 客服微信">
-            </div>
-        </section>
-
-        <section id="linkExtra" class="easy-section" style="display:none;">
-            <h3 class="step-title">链接卡封面</h3>
-            <div class="form-item">
-                <label for="coverUrlInput">或填写封面图片网址（选填）</label>
-                <input type="text" id="coverUrlInput" value="{{ data['cover_img'] if data['cover_img'].startswith('http') else '' }}" placeholder="https://example.com/cover.jpg">
-                <p class="hint">如果上面已经选择本地图片，会优先使用本地图片。</p>
             </div>
         </section>
 
@@ -130,6 +129,10 @@
 .upload-sub{font-size:13px;color:#888;line-height:1.6}
 #imagePreview{display:none;max-width:260px;max-height:260px;width:auto;height:auto;border-radius:10px;border:1px solid #e6e8eb;object-fit:contain;background:#fff}
 .hint{color:#888;font-size:13px;line-height:1.7;margin:8px 0 18px}
+.cover-url-details{margin:-4px 0 18px;padding:12px 14px;border:1px solid #e6e8eb;border-radius:10px;background:#fafafa}
+.cover-url-details summary{cursor:pointer;color:#666;font-size:14px;user-select:none}
+.cover-url-details[open] summary{margin-bottom:10px}
+.cover-url-details .form-item{margin-bottom:0}
 .form-item{margin-bottom:14px}
 .form-item label{display:block;margin-bottom:6px;font-size:14px;color:#333;font-weight:600}
 .form-item input,.form-item select,.form-item textarea{width:100%;padding:11px 12px;border:1px solid #d9d9d9;border-radius:8px;box-sizing:border-box;font-size:15px}
@@ -144,11 +147,16 @@
 <script>
 (function () {
     const typeInputs = document.querySelectorAll('input[name="card_type"]');
-    const linkExtra = document.getElementById('linkExtra');
+    const imageStepTitle = document.getElementById('imageStepTitle');
     const imageInput = document.getElementById('imageInput');
     const imagePreview = document.getElementById('imagePreview');
     const uploadPlaceholder = document.getElementById('uploadPlaceholder');
+    const uploadMain = document.getElementById('uploadMain');
+    const uploadSub = document.getElementById('uploadSub');
     const uploadHint = document.getElementById('uploadHint');
+    const coverUrlDetails = document.getElementById('coverUrlDetails');
+    const coverUrlSummary = document.getElementById('coverUrlSummary');
+    const coverUrlLabel = document.getElementById('coverUrlLabel');
     const coverImg = document.getElementById('coverImg');
     const coverUrlInput = document.getElementById('coverUrlInput');
     const buttonUrl = document.getElementById('buttonUrl');
@@ -163,10 +171,16 @@
 
     function toggleType() {
         const isQr = currentType() === 'qrcode';
-        linkExtra.style.display = isQr ? 'none' : 'block';
+        imageStepTitle.textContent = isQr ? '第 1 步：上传二维码图片' : '第 1 步：上传 H5 封面图（选填）';
+        uploadMain.textContent = isQr ? '点击这里，选择二维码图片' : '点击这里，选择 H5 封面图';
+        uploadSub.textContent = isQr
+            ? '支持 JPG / PNG / WEBP / GIF，最大 8MB'
+            : '建议用清晰宽幅图片；支持 JPG / PNG / WEBP / GIF，最大 8MB';
         uploadHint.textContent = isQr
             ? '二维码模式：上传二维码图片；保存后生成扫码页。'
-            : '链接模式：可上传卡片封面图（选填），也可以在下方填写图片网址。';
+            : 'H5 链接卡模式：直接上传封面图即可；不上传也可以使用默认样式。';
+        coverUrlSummary.textContent = isQr ? '没有本地图片？也可以填写二维码图片网址' : '没有本地图片？也可以填写封面图片网址';
+        coverUrlLabel.textContent = isQr ? '二维码图片网址（选填）' : '封面图片网址（选填）';
         buttonLabel.textContent = isQr ? '按钮跳转链接（选填）' : '按钮跳转地址（必填）';
         buttonHint.textContent = isQr
             ? '填写后二维码页会显示按钮；不填则只展示二维码和保存图片。'
