@@ -3,7 +3,22 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>{{ row['title'] or '添加微信' }}</title>
+  {% set share_title = row['title'] or '添加微信' %}
+  {% set share_desc = row['subtitle'] or row['desc'] or '扫码添加，获取更多服务' %}
+  {% set share_url = url_for('qrcode_landing', cid=row['id'], _external=True) %}
+  <title>{{ share_title }}</title>
+  <meta name="description" content="{{ share_desc }}">
+  <link rel="canonical" href="{{ share_url }}">
+  <meta property="og:url" content="{{ share_url }}">
+  <meta property="og:title" content="{{ share_title }}">
+  <meta property="og:description" content="{{ share_desc }}">
+  <meta property="og:image" content="{{ image_url }}">
+  <meta property="og:image:alt" content="{{ share_title }}">
+  <meta property="og:type" content="website">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="{{ share_title }}">
+  <meta name="twitter:description" content="{{ share_desc }}">
+  <meta name="twitter:image" content="{{ image_url }}">
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
@@ -97,6 +112,50 @@
     .save-btn:active { background: #06a853; }
     .link-btn { background: #eef6ff; color: #1f669f; }
     .link-btn:active { background: #dcecff; }
+    .poster-btn { background: #111827; color: #fff; }
+    .poster-btn:active { background: #000; }
+    .poster-status {
+      min-height: 20px;
+      margin-top: 10px;
+      font-size: 13px;
+      line-height: 1.5;
+      color: #718078;
+    }
+    .modal {
+      position: fixed;
+      inset: 0;
+      z-index: 99;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 22px;
+      background: rgba(15, 23, 42, 0.72);
+    }
+    .modal[hidden] { display: none; }
+    .modal-box {
+      width: min(100%, 390px);
+      text-align: center;
+    }
+    .modal-box img {
+      display: block;
+      width: 100%;
+      max-height: 70vh;
+      object-fit: contain;
+      border-radius: 18px;
+      background: #fff;
+      box-shadow: 0 18px 50px rgba(0,0,0,.28);
+    }
+    .modal-actions {
+      display: flex;
+      gap: 10px;
+      margin-top: 14px;
+    }
+    .modal-actions a,
+    .modal-actions button {
+      flex: 1;
+      margin-top: 0;
+    }
+    .modal-box .tip { margin-top: 12px; color: #fff; }
   </style>
 </head>
 <body>
@@ -115,10 +174,210 @@
       <img src="{{ image_url }}" alt="{{ row['title'] or '二维码' }}">
     </div>
     <p class="tip">长按二维码识别添加<br>或保存图片后，打开微信扫码</p>
-    <a class="save-btn" href="{{ image_url }}" download="qrcode.jpg">保存二维码图片</a>
+    <button type="button" class="save-btn poster-btn" id="posterBtn">生成分享海报（可直接发聊天）</button>
+    <p class="poster-status" id="posterStatus" aria-live="polite"></p>
+    <a class="link-btn" href="{{ image_url }}" download="qrcode.jpg">保存二维码原图</a>
     {% if button_url %}
     <a class="link-btn" href="{{ button_url }}" rel="noopener noreferrer">打开按钮链接</a>
     {% endif %}
   </main>
+
+  <div class="modal" id="posterModal" hidden>
+    <div class="modal-box">
+      <img id="posterImg" alt="分享海报预览">
+      <div class="modal-actions">
+        <a class="save-btn" id="posterDownload" download="share-card.png">保存海报</a>
+        <button type="button" class="link-btn" id="posterClose">关闭</button>
+      </div>
+      <p class="tip">手机上可长按海报图片保存，再直接发到聊天。</p>
+    </div>
+  </div>
+
+  <script>
+    const posterData = {
+      image: {{ image_url|tojson }},
+      title: {{ share_title|tojson }},
+      subtitle: {{ (row['subtitle'] or '')|tojson }},
+      desc: {{ (row['desc'] or '扫码添加，获取更多服务')|tojson }},
+      url: {{ share_url|tojson }}
+    };
+
+    const posterBtn = document.getElementById('posterBtn');
+    const posterStatus = document.getElementById('posterStatus');
+    const posterModal = document.getElementById('posterModal');
+    const posterImg = document.getElementById('posterImg');
+    const posterDownload = document.getElementById('posterDownload');
+    const posterClose = document.getElementById('posterClose');
+
+    function loadImage(src) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => resolve(img);
+        img.onerror = reject;
+        img.src = src;
+      });
+    }
+
+    function roundRectPath(ctx, x, y, w, h, r) {
+      const radius = Math.min(r, w / 2, h / 2);
+      ctx.beginPath();
+      ctx.moveTo(x + radius, y);
+      ctx.arcTo(x + w, y, x + w, y + h, radius);
+      ctx.arcTo(x + w, y + h, x, y + h, radius);
+      ctx.arcTo(x, y + h, x, y, radius);
+      ctx.arcTo(x, y, x + w, y, radius);
+      ctx.closePath();
+    }
+
+    function drawWrapped(ctx, text, x, y, maxWidth, lineHeight, maxLines) {
+      const paragraphs = String(text || '').split(/\n+/);
+      const lines = [];
+      paragraphs.forEach(paragraph => {
+        let line = '';
+        for (const ch of paragraph) {
+          const test = line + ch;
+          if (ctx.measureText(test).width > maxWidth && line) {
+            lines.push(line);
+            line = ch;
+          } else {
+            line = test;
+          }
+        }
+        if (line) lines.push(line);
+      });
+
+      const shown = lines.slice(0, maxLines);
+      if (lines.length > maxLines && shown.length) {
+        let last = shown[maxLines - 1] || '';
+        while (last && ctx.measureText(last + '…').width > maxWidth) {
+          last = last.slice(0, -1);
+        }
+        shown[maxLines - 1] = last + '…';
+      }
+
+      ctx.textAlign = 'center';
+      shown.forEach((line, index) => ctx.fillText(line, x, y + index * lineHeight));
+      return y + shown.length * lineHeight;
+    }
+
+    function drawContain(ctx, img, x, y, w, h) {
+      const scale = Math.min(w / img.width, h / img.height);
+      const dw = img.width * scale;
+      const dh = img.height * scale;
+      ctx.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+    }
+
+    function truncateToWidth(ctx, text, maxWidth) {
+      let value = String(text || '');
+      if (ctx.measureText(value).width <= maxWidth) return value;
+      while (value.length > 8 && ctx.measureText(value + '…').width > maxWidth) {
+        value = value.slice(0, -1);
+      }
+      return value + '…';
+    }
+
+    async function generatePoster() {
+      posterBtn.disabled = true;
+      posterStatus.textContent = '正在生成海报，请稍等…';
+      try {
+        const qrImg = await loadImage(posterData.image);
+        const W = 750;
+        const H = 1334;
+        const canvas = document.createElement('canvas');
+        canvas.width = W;
+        canvas.height = H;
+        const ctx = canvas.getContext('2d');
+
+        const bg = ctx.createLinearGradient(0, 0, W, H);
+        bg.addColorStop(0, '#eaf8f0');
+        bg.addColorStop(1, '#f6f8ff');
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, W, H);
+
+        ctx.shadowColor = 'rgba(31, 94, 55, 0.18)';
+        ctx.shadowBlur = 42;
+        ctx.shadowOffsetY = 18;
+        roundRectPath(ctx, 50, 80, 650, 1174, 40);
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
+        ctx.shadowColor = 'transparent';
+        ctx.shadowBlur = 0;
+        ctx.shadowOffsetY = 0;
+
+        ctx.font = '600 24px -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif';
+        const badge = '二维码卡片';
+        const badgeW = ctx.measureText(badge).width + 56;
+        roundRectPath(ctx, (W - badgeW) / 2, 130, badgeW, 48, 24);
+        ctx.fillStyle = '#e9f8ef';
+        ctx.fill();
+        ctx.fillStyle = '#07884b';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(badge, W / 2, 155);
+        ctx.textBaseline = 'alphabetic';
+
+        ctx.fillStyle = '#1f2d24';
+        ctx.font = '700 46px -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif';
+        let y = 245;
+        y = drawWrapped(ctx, posterData.title, W / 2, y, 550, 60, 2);
+
+        if (posterData.subtitle) {
+          y += 18;
+          ctx.fillStyle = '#07884b';
+          ctx.font = '600 28px -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif';
+          y = drawWrapped(ctx, posterData.subtitle, W / 2, y, 550, 38, 1);
+        }
+
+        y += 14;
+        ctx.fillStyle = '#66756c';
+        ctx.font = '25px -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif';
+        drawWrapped(ctx, posterData.desc, W / 2, y, 550, 38, 2);
+
+        const qrX = 160;
+        const qrY = 600;
+        const qrSize = 430;
+        roundRectPath(ctx, qrX, qrY, qrSize, qrSize, 28);
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
+        ctx.strokeStyle = '#e4efe7';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        drawContain(ctx, qrImg, qrX + 24, qrY + 24, qrSize - 48, qrSize - 48);
+
+        ctx.fillStyle = '#07884b';
+        ctx.font = '700 30px -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.fillText('长按识别二维码添加', W / 2, 1082);
+        ctx.fillStyle = '#718078';
+        ctx.font = '23px -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.fillText('或保存海报后，打开微信扫一扫', W / 2, 1128);
+
+        const urlText = posterData.url.replace(/^https?:\/\//, '');
+        ctx.font = '22px -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif';
+        const displayUrl = truncateToWidth(ctx, urlText, 520);
+        const urlW = ctx.measureText(displayUrl).width + 48;
+        roundRectPath(ctx, (W - urlW) / 2, 1168, urlW, 52, 26);
+        ctx.fillStyle = '#eef6ff';
+        ctx.fill();
+        ctx.fillStyle = '#1f669f';
+        ctx.fillText(displayUrl, W / 2, 1202);
+
+        const dataUrl = canvas.toDataURL('image/png');
+        posterImg.src = dataUrl;
+        posterDownload.href = dataUrl;
+        posterModal.hidden = false;
+        posterStatus.textContent = '海报已生成。手机可长按海报保存，再直接发到聊天。';
+      } catch (err) {
+        posterStatus.textContent = '海报生成失败：图片可能来自外部网址。请先使用“保存二维码原图”，或把二维码图片上传到本站后再试。';
+      } finally {
+        posterBtn.disabled = false;
+      }
+    }
+
+    posterBtn.addEventListener('click', generatePoster);
+    posterClose.addEventListener('click', () => { posterModal.hidden = true; });
+    posterModal.addEventListener('click', event => {
+      if (event.target === posterModal) posterModal.hidden = true;
+    });
+  </script>
 </body>
 </html>

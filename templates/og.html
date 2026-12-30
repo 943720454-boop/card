@@ -2,15 +2,23 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<title>{{ row['title'] }}</title>
-<meta property="og:title" content="{{ row['title'] }}" />
-<meta property="og:description" content="{{ row['subtitle'] or row['desc'] }}" />
-<meta property="og:image" content="{{ row['cover_img']|abs_url }}" />
+{% set share_title = row['title'] or '卡片详情' %}
+{% set share_desc = row['subtitle'] or row['desc'] or '点击查看卡片详情' %}
+{% set share_image = row['cover_img']|abs_url %}
+{% set share_url = request.host_url.rstrip('/') + url_for('index', id=row['id']) %}
+<title>{{ share_title }}</title>
+<meta name="description" content="{{ share_desc }}" />
+<link rel="canonical" href="{{ share_url }}" />
+<meta property="og:url" content="{{ share_url }}" />
+<meta property="og:title" content="{{ share_title }}" />
+<meta property="og:description" content="{{ share_desc }}" />
+{% if share_image %}<meta property="og:image" content="{{ share_image }}" />
+<meta property="og:image:alt" content="{{ share_title }}" />{% endif %}
 <meta property="og:type" content="website"/>
 <meta name="twitter:card" content="summary_large_image"/>
-<meta name="twitter:title" content="{{ row['title'] }}"/>
-<meta name="twitter:description" content="{{ row['desc'] }}"/>
-<meta name="twitter:image" content="{{ row['cover_img']|abs_url }}"/>
+<meta name="twitter:title" content="{{ share_title }}"/>
+<meta name="twitter:description" content="{{ share_desc }}"/>
+{% if share_image %}<meta name="twitter:image" content="{{ share_image }}"/>{% endif %}
 </head>
 <body></body>
 </html>

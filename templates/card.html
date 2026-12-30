@@ -3,8 +3,24 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>{{ row['title'] or '卡片详情' }}</title>
-  <meta name="description" content="{{ row['subtitle'] or row['desc'] or '' }}">
+  {% set share_title = row['title'] or '卡片详情' %}
+  {% set share_desc = row['subtitle'] or row['desc'] or '点击查看卡片详情' %}
+  {% set share_url = url_for('card_landing', cid=row['id'], _external=True) %}
+  <title>{{ share_title }}</title>
+  <meta name="description" content="{{ share_desc }}">
+  <link rel="canonical" href="{{ share_url }}">
+  <meta property="og:url" content="{{ share_url }}">
+  <meta property="og:title" content="{{ share_title }}">
+  <meta property="og:description" content="{{ share_desc }}">
+  <meta property="og:type" content="website">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="{{ share_title }}">
+  <meta name="twitter:description" content="{{ share_desc }}">
+  {% if image_url %}
+  <meta property="og:image" content="{{ image_url }}">
+  <meta property="og:image:alt" content="{{ share_title }}">
+  <meta name="twitter:image" content="{{ image_url }}">
+  {% endif %}
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
